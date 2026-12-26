@@ -1,0 +1,26 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Twiggy Genie</title>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,800&display=swap" rel=stylesheet>
+<style>
+:root{--bg:#fff;--ink:#2a1633;--soft:#f6f0f8;--hot:#ff6a1a}@media(prefers-color-scheme:dark){:root{--bg:#190d1f;--ink:#f7eefa;--soft:#2a1933}}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 'Bricolage Grotesque',system-ui}header{background:var(--hot);color:#2a1633;padding:32px 5vw}h1{font-size:clamp(2rem,6vw,4rem);line-height:1;margin:0 0 16px}
+main{display:grid;grid-template-columns:1fr 340px;gap:32px;padding:24px 5vw}@media(max-width:760px){main{grid-template-columns:1fr}}
+input,select,button{font:inherit;padding:8px 12px;border:1px solid #2a1633;border-radius:6px;background:#fff;color:#2a1633}button{cursor:pointer}button:disabled{opacity:.4}
+.row{display:flex;justify-content:space-between;gap:12px;padding:12px 0;border-bottom:1px solid var(--soft)}aside{background:var(--soft);padding:20px;align-self:start;position:sticky;top:12px;border-bottom:4px dashed var(--hot)}
+</style>
+<header><h1>Dinner, checked against your plate</h1>
+<form id=f><select name=city><option>Bengaluru<option>Mumbai<option>Delhi<option>Hyderabad<option>Chennai<option>Pune</select> <select name=diet><option>veg<option>jain<option>eggetarian<option>nonveg</select> <input name=allergens placeholder="Allergies, e.g. peanut, dairy"> <input name=budget type=number min=1 placeholder="Budget ₹"> <button>Find food</button></form></header>
+<main><section id=list>Set your city and diet to see open restaurants.</section><aside><h2>Your order</h2><div id=cart>Cart is empty.</div></aside></main><p id=msg role=status style="position:fixed;bottom:0;left:5vw;background:var(--ink);color:var(--bg);padding:0 12px"></p>
+<script>
+let token,pending,timer;const $=i=>document.getElementById(i),esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+async function call(url,body){const r=await fetch(url,{method:'POST',headers:{'content-type':'application/json',...(token&&{authorization:'Bearer '+token})},body:JSON.stringify(body)}),j=await r.json();if(!r.ok){$('msg').textContent=j.error;throw Error(j.error)}$('msg').textContent='';return j}
+const tool=(n,a={})=>call('/api/tools/'+n,a);
+$('f').onsubmit=async e=>{e.preventDefault();const v=Object.fromEntries(new FormData(e.target));clearInterval(timer);token=null;
+token=(await call('/api/eval/token',{city:v.city,diet:v.diet,allergens:v.allergens.split(',').filter(x=>x.trim()),...(v.budget&&{budget:+v.budget})})).token;
+draw({items:[]});const l=await tool('search_restaurants');$('list').innerHTML=l.map(r=>`<div class=row><div><b>${esc(r.name)}</b><br>${esc(r.cuisine)}, rated ${r.rating}, about ${r.fastest_eta} min</div><button onclick="menu('${r.id}')">View menu</button></div>`).join('')||'No open restaurants match.'};
+async function menu(id){const m=await tool('get_menu',{restaurant_id:id});$('list').innerHTML=`<h2>${esc(m.restaurant.name)}</h2>`+m.dishes.map(d=>`<div class=row><div><b>${esc(d.name)}</b> ₹${d.price}<br>${d.veg_type}, spice ${d.spice_level}/5, ${esc(d.allergens.join(', ')||'no listed allergens')}${d.blocked_reason?'<br><i>'+esc(d.blocked_reason)+'</i>':''}</div><button ${d.blocked_reason?'disabled':''} onclick="add('${d.id}',1)">Add</button></div>`).join('')}
+async function add(id,q){draw(await tool('add_to_cart',{dish_id:id,quantity:q}))}
+function draw(c){$('cart').innerHTML=c.items.length?c.items.map(i=>`<div class=row><span>${i.quantity} × ${esc(i.name)}<br>₹${i.item_total}</span><button aria-label="Remove one" onclick="add('${i.dish_id}',-1)">−</button></div>`).join('')+`<p><b>Total ₹${c.total}</b>, about ${c.delivery.eta_minutes} min (estimate)</p><button onclick=preview()>Preview order</button>`:'Cart is empty.'}
+async function preview(){pending=await tool('preview_order');$('cart').insertAdjacentHTML('beforeend',`<p>Confirm ₹${pending.total} from ${esc(pending.restaurant.name)}?</p><button onclick=place()>Place order</button>`)}
+async function place(){const big=pending.needs_extra_approval;if(big&&!confirm('This is over ₹2,000. Approve ₹'+pending.total+'?'))return;const o=await tool('place_order',{confirmation_id:pending.confirmation_id,...(big&&{approved_amount:pending.total})});
+const show=async()=>{const t=await tool('track_order',{order_id:o.order_id});$('cart').innerHTML=`<p>Order placed for ₹${t.total}</p><h3>${t.status.replaceAll('_',' ')}</h3>`};show();timer=setInterval(show,5000)}
+</script>
